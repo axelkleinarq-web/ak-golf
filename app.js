@@ -13,7 +13,7 @@ const KEY = 'ak-golf'
 const S = Object.assign({ course: 'long-reef-golf-club', hole: 0, clubs: g.DEFAULT_CLUBS, rounds: {}, greens: {}, tee: {}, past: [] }, JSON.parse(localStorage.getItem(KEY) || '{}'))
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)) } catch { say('This phone is not saving. Private browsing may be on.') } }
 
-let geo = [], cards = null, course = null, hole = null, gps = null, gpsWhy = '', pinAt = 'mid', custom = {}, target = null, mode = 'map', practice = false, map = null, mapReady = false, picked = false
+let geo = [], cards = null, course = null, hole = null, gps = null, gpsWhy = '', gpsOff = false, watchId = null, pinAt = 'mid', custom = {}, target = null, mode = 'map', practice = false, map = null, mapReady = false, picked = false
 
 // ---- Course data ----
 async function unlock(key) {
@@ -47,7 +47,7 @@ function openHole(i) {
   const line = h.l?.map(pt) || null
   hole = { line: line && (mine ? [...line.slice(0, -1), mine] : line), ring: mine ? null : h.g?.map(pt) || null, green: mine || line?.at(-1) || null, tee: line?.[0] || null, mine: !!mine }
   pinAt = 'mid'; target = null; $('target').hidden = true
-  sayUntil = 0; frame(); update(); drawMap()
+  sayUntil = 0; framed = 0; update(); frame(); drawMap()
 }
 
 // Where distances are measured from: you, or the tee when you are not at the course.
@@ -106,7 +106,12 @@ function update() {
   $('club').replaceChildren(...(s.club ? [el('b', { textContent: s.club.club }), s.club.note || (s.d == null ? 'by card length' : 'full swing')] : []))
   const tot = g.totals(scores(), course.h.map((_, i) => par(i)))
   $('strokes').replaceChildren(el('b', { textContent: s.strokes }), tot.holes ? `${tot.strokes} (${cards ? g.signed(tot.diff) : tot.holes + 'h'})` : 'strokes')
-  if (Date.now() > sayUntil) $('status').textContent = statusText(s)
+  const off = gpsOff && s.sim && !practice && mode === 'map' && !!hole.green
+  if (Date.now() > sayUntil) {
+    if (off) $('status').replaceChildren('Location is off, so this is from the tee. ', el('u', { textContent: 'Turn on' }))
+    else $('status').textContent = statusText(s)
+  }
+  $('status').className = 'glass' + (off ? ' tap' : '')
   // warnings: only what the next shot can reach or must carry
   const list = s.haz.filter((h) => h.danger || h.carry || h.lying).slice(0, mode === 'ar' ? 3 : 2)
   $('warn').replaceChildren(...list.map((h) => {
@@ -118,6 +123,8 @@ function update() {
   $('align').textContent = ar.locked ? 'Undo line up' : 'Line up'
   $('me').hidden = $('recenter').hidden = mode === 'ar'
   if (target && !$('target').hidden) targetText()
+  // a message or warning grew after the hole was framed: make room, unless the map was moved by hand
+  if (framed && mode === 'map' && hudBottom() > framed + 4) frame()
 }
 
 // ---- Satellite map ----
@@ -146,17 +153,21 @@ function initMap() {
   map.on('error', (e) => { if (e.sourceId === 'sat' && ++bad === 4) say('Satellite pictures are not loading. Check your signal.') })
   map.on('load', () => { mapReady = true; frame(); drawMap() })
   map.on('moveend', drawMap)
+  map.on('movestart', (e) => { if (e.originalEvent) framed = 0 })
   map.on('click', (e) => { target = [e.lngLat.lat, e.lngLat.lng]; $('target').hidden = false; targetText(); drawMap() })
 }
-// The whole hole on screen, tee at the bottom.
+// The whole hole on screen, tee at the bottom, flag clear of the messages and warnings above it.
+let framed = 0
+const hudBottom = () => Math.max(...['status', 'warn'].map((id) => $(id).getBoundingClientRect().bottom), document.querySelector('header').getBoundingClientRect().bottom)
 function frame() {
-  if (!mapReady) return
+  if (!mapReady || mode !== 'map') return
+  framed = hudBottom()
   const from = hole.tee || (gps && !here().sim ? gps.p : null)
   if (!hole.green) return map.jumpTo({ center: lnglat(course.c), zoom: 15.6, bearing: 0 })
   if (!from) return map.jumpTo({ center: lnglat(hole.green), zoom: 17, bearing: 0 })
   const b = new maplibregl.LngLatBounds(lnglat(from), lnglat(from))
   ;(hole.line || []).concat(hole.ring || [hole.green]).forEach((p) => b.extend(lnglat(p)))
-  map.fitBounds(b, { bearing: g.bearing(from, hole.green), padding: { top: 200, bottom: 44, left: 50, right: 70 }, maxZoom: 18.6, duration: 500 })
+  map.fitBounds(b, { bearing: g.bearing(from, hole.green), padding: { top: Math.min(framed + 52, $('map').clientHeight * 0.55), bottom: 44, left: 50, right: 70 }, maxZoom: 18.6, duration: 500 })
 }
 const F = (type, coordinates, properties) => ({ type: 'Feature', properties, geometry: { type, coordinates } })
 const ringLL = (r) => [[...r, r[0]].map(lnglat)]
@@ -171,11 +182,14 @@ function drawMap() {
   if (s.at && s.pin) f.push(F('LineString', (target ? [s.at, target, s.pin] : [s.at, s.pin]).map(lnglat), { k: 'shot' }))
   map.getSource('o').setData({ type: 'FeatureCollection', features: f })
   marks.forEach((m) => m.remove()); marks = []
-  const put = []
+  const put = [], me = s.at && map.project(lnglat(s.at))
   s.haz.slice(0, 8).forEach((h) => {
     const q = map.project(lnglat(h.at))
     if (put.some((o) => Math.abs(o.x - q.x) < 46 && Math.abs(o.y - q.y) < 24)) return
-    put.push(q); mark(h.at, el('div', { className: 'mk ' + (h.t === 'w' ? 'w2' : 'b'), textContent: Math.round(h.reach) + (h.carry ? '–' + Math.ceil(h.clear) : '') }), { anchor: 'top' })
+    put.push(q)
+    // next to the position dot instead of under it
+    const close = me && Math.hypot(me.x - q.x, me.y - q.y) < 34
+    mark(close ? s.at : h.at, el('div', { className: 'mk ' + (h.t === 'w' ? 'w2' : 'b'), textContent: Math.round(h.reach) + (h.carry ? '–' + Math.ceil(h.clear) : '') }), close ? { anchor: 'right', offset: [-16, 0] } : { anchor: 'top' })
   })
   if (s.pin) { const flag = el('div'); flag.innerHTML = '<svg width="30" height="42" viewBox="0 0 30 42"><path d="M4 41V2" stroke="#fff" stroke-width="3"/><path d="M5 2l22 8-22 8z" fill="#f5ac1c" stroke="#10241a"/></svg>'; mark(s.pin, flag, { anchor: 'bottom-left', offset: [-4, 0] }) }
   if (s.at) mark(s.at, el('div', { className: 'you' + (s.sim ? ' sim' : '') }))
@@ -234,7 +248,9 @@ $('aligndone').onclick = () => { endAlign(); say('Lined up. Do it again if the f
 // ---- Position ----
 function watch() {
   if (!navigator.geolocation) { gpsWhy = 'No GPS in this browser.'; return }
-  navigator.geolocation.watchPosition((e) => {
+  if (watchId != null) navigator.geolocation.clearWatch(watchId)
+  watchId = navigator.geolocation.watchPosition((e) => {
+    gpsOff = false
     const p = [e.coords.latitude, e.coords.longitude], acc = e.coords.accuracy
     // steady the point while standing still, follow at once when walking
     const k = gps && g.metres(gps.p, p) < Math.max(4, acc) ? 0.35 : 1
@@ -242,9 +258,17 @@ function watch() {
     if (!picked) { picked = true; nearestHole() }
     update(); drawMap()
   }, (e) => {
-    gpsWhy = e.code === 1 ? 'Location is off for this page. Allow it in Safari\'s Website Settings.' : 'No GPS signal yet.'
+    gpsOff = e.code === 1
+    gpsWhy = gpsOff ? 'Location is off.' : 'No GPS signal yet.'
     update()
   }, { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 })
+}
+$('status').onclick = () => {
+  if (!gpsOff) return
+  const again = el('button', { className: 'act', textContent: 'Try again' })
+  again.onclick = () => { closeSheet(); watch(); say('Looking for your position…') }
+  sheet('Turn on location', el('h2', { textContent: '1. For this page' }), el('p', { textContent: 'In Safari, tap the page button at the left end of the address bar, then the … button if you see one, then Website Settings. Set Location to Allow.' }),
+    el('h2', { textContent: '2. For Safari' }), el('p', { textContent: 'If it stays off, open the iPhone Settings app: Privacy & Security, Location Services. Turn it on, tap Safari Websites, choose While Using the App and turn on Precise Location.' }), again)
 }
 // On opening at a course: go to it, and to the hole whose tee you are standing near, unless a round is under way.
 function nearestHole() {
