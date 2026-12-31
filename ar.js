@@ -115,7 +115,7 @@ export function draw() {
     c.fillStyle = fill; c.fill(); c.lineWidth = 2; c.strokeStyle = line; c.stroke()
   }
   if (s.ring) shape(s.ring, 'rgba(70,220,120,.35)', '#7dffa8')
-  const boxes = [], foot = see(s.pin), top = see(s.pin, 2.3)
+  const boxes = [], labels = [], foot = see(s.pin), top = see(s.pin, 2.3)
   // hazards: nearest danger first, labels lifted so they do not cover each other
   s.haz.slice(0, 6).forEach((h) => {
     if (h.t === 'b' && h.ring.length < 60) shape(h.ring, 'rgba(245,172,28,.4)', C.b)
@@ -131,8 +131,11 @@ export function draw() {
     for (let i = 0; i < 12 && boxes.some((b) => x + w > b.x0 && x - w < b.x1 && y > b.y0 - 3 && y - 26 < b.y1 + 3); i++) y -= 14
     c.strokeStyle = h.t === 'w' ? C.w : C.b; c.lineWidth = h.danger ? 3 : 1.5
     c.beginPath(); c.moveTo(p[0], p[1]); c.lineTo(x, y); c.stroke()
-    boxes.push(pill(c, x, y, text, h.t === 'w' ? '#0b66b0' : h.danger ? C.b : 'rgba(255,226,160,.95)', h.t === 'w' ? '#fff' : '#10241a', h.danger ? 15 : 13))
+    const put = () => pill(c, x, y, text, h.t === 'w' ? '#0b66b0' : h.danger ? C.b : 'rgba(255,226,160,.95)', h.t === 'w' ? '#fff' : '#10241a', h.danger ? 15 : 13)
+    boxes.push(put())
+    labels.push(put)
   })
+  labels.forEach((f) => f())
   // flag: real size when close, never smaller than readable
   const v = g.xy(s.at, s.pin), az = (Math.atan2(v[0], v[1]) * 180) / Math.PI
   const turn = g.wrap(az - (g.camHeading(ar.R) + ar.yaw))

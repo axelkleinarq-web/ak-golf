@@ -18,6 +18,8 @@ assert.equal(hz([{ t: 'b', p: box(70, 165, 4, 5) }]).length, 0, 'far off line')
 assert.equal(hz([{ t: 'b', p: box(0, -40, 4, 5) }]).length, 0, 'behind')
 assert.equal(hz([{ t: 'b', p: box(0, 300, 4, 5) }], at(0, 400)).length, 0, 'out of reach')
 assert.ok(hz([{ t: 'b', p: box(0, 0, 5, 5) }])[0].lying)
+// a short creek that bends beside the line is one warning; the carry is to the far side of the crossing
+h = hz([{ t: 'w', p: [at(-20, 100), at(-14, 100), at(-14, 140), at(20, 140), at(20, 146), at(-20, 146)] }], at(0, 300)); assert.equal(h.length, 1); near(h[0].over, 146.4, 1, 'carry'); assert.ok(h[0].reach < 105)
 // dogleg: hazard at the corner counts, one on the straight line to the green does not
 const bend = [O, at(0, 200), at(150, 300)]
 assert.equal(hz([{ t: 'b', p: box(5, 205, 4, 4) }], at(150, 300), true, bend).length, 1)

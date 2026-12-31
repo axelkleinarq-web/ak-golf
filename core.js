@@ -165,6 +165,7 @@ export function hazards(zones, line, at, pin, clubs, onTee) {
       // beside: only when it reaches well past any crossing already listed
       groups = mid.concat([-1, 1].flatMap(runs).filter((g) => hi(g) - lo(g) >= 8 && !mid.some((m) => lo(g) > lo(m) - 20 && hi(g) < hi(m) + 20)))
     }
+    const found = []
     groups.forEach((g, k) => {
       let lo = Infinity, hi = -1, a = null
       g.l.forEach((x) => { if (x.d < lo) { lo = x.d; a = x.p } if (x.d > hi) hi = x.d })
@@ -174,8 +175,18 @@ export function hazards(zones, line, at, pin, clubs, onTee) {
       const e = club && club.easy, landLo = club ? (e ? toPin : club.lo) - 10 : 0, landHi = club ? (e ? toPin : club.hi) + 10 : 0
       const danger = !lying && !!club && club.club !== 'Putter' && landHi >= lo && landLo <= hi
       const carry = z.t === 'w' && !g.side && !lying && hi < toPin
-      out.push({ id: id + '.' + k, zone: id, t: z.t, reach: lo, clear: hi, side, danger, carry, lying, at: ll(at, a) })
+      found.push({ id: id + '.' + k, zone: id, t: z.t, reach: lo, clear: hi, side, danger, carry, lying, at: ll(at, a), over: carry ? hi : 0 })
     })
+    // one short creek or pond is one warning, even when it bends from beside the line to across it
+    found.filter((h) => h.side === 'ahead').forEach((m) => {
+      for (const h of found.filter((h) => h.side !== 'ahead')) {
+        const lo = Math.min(m.reach, h.reach), hi = Math.max(m.clear, h.clear)
+        if (h.reach > m.clear + 12 || h.clear < m.reach - 12 || hi - lo > 90) continue
+        m.reach = lo; m.clear = hi; m.danger ||= h.danger
+        found.splice(found.indexOf(h), 1)
+      }
+    })
+    out.push(...found)
   })
   return out.sort((p, q) => q.danger - p.danger || q.carry - p.carry || p.reach - q.reach)
 }

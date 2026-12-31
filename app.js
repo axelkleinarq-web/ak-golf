@@ -115,7 +115,7 @@ function update() {
   // warnings: only what the next shot can reach or must carry
   const list = s.haz.filter((h) => h.danger || h.carry || h.lying).slice(0, mode === 'ar' ? 3 : 2)
   $('warn').replaceChildren(...list.map((h) => {
-    const extra = h.lying ? '' : h.danger && s.club ? `${s.club.club} can land there` + (h.carry ? `. Carry ${Math.ceil(h.clear)} m` : '') : `Carry ${Math.ceil(h.clear)} m to clear it`
+    const extra = h.lying ? '' : h.danger && s.club ? `${s.club.club} can land there` + (h.carry ? `. Carry ${Math.ceil(h.over)} m` : '') : `Carry ${Math.ceil(h.over)} m to clear it`
     return el('div', { className: 'w ' + (h.t === 'w' ? 'water' : '') }, g.warning(h), extra && mode === 'ar' ? el('small', { textContent: extra }) : '')
   }))
   $('warn').className = mode === 'ar' ? 'low' : ''; $('warn').hidden = ar.aligning || (mode === 'ar' && !ar.on)
@@ -189,7 +189,7 @@ function drawMap() {
     put.push(q)
     // next to the position dot instead of under it
     const close = me && Math.hypot(me.x - q.x, me.y - q.y) < 34
-    mark(close ? s.at : h.at, el('div', { className: 'mk ' + (h.t === 'w' ? 'w2' : 'b'), textContent: Math.round(h.reach) + (h.carry ? '–' + Math.ceil(h.clear) : '') }), close ? { anchor: 'right', offset: [-16, 0] } : { anchor: 'top' })
+    mark(close ? s.at : h.at, el('div', { className: 'mk ' + (h.t === 'w' ? 'w2' : 'b'), textContent: Math.round(h.reach) + (h.carry ? '–' + Math.ceil(h.over) : '') }), close ? { anchor: 'right', offset: [-16, 0] } : { anchor: 'top' })
   })
   if (s.pin) { const flag = el('div'); flag.innerHTML = '<svg width="30" height="42" viewBox="0 0 30 42"><path d="M4 41V2" stroke="#fff" stroke-width="3"/><path d="M5 2l22 8-22 8z" fill="#f5ac1c" stroke="#10241a"/></svg>'; mark(s.pin, flag, { anchor: 'bottom-left', offset: [-4, 0] }) }
   if (s.at) mark(s.at, el('div', { className: 'you' + (s.sim ? ' sim' : '') }))
