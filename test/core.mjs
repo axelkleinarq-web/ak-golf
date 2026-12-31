@@ -1,0 +1,47 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import * as g from '../core.js'
+const near = (a, b, t, m) => assert.ok(Math.abs(a - b) <= t, `${m}: ${a} vs ${b}`)
+const C = g.DEFAULT_CLUBS, O = [-33.77, 151.24]
+const at = (e, n) => g.ll(O, [e, n]), box = (e, n, w, h) => [at(e - w, n - h), at(e + w, n - h), at(e + w, n + h), at(e - w, n + h)]
+near(g.metres(O, at(30, 40)), 50, 0.01, 'metres'); near(g.bearing(O, at(-10, 0)), 270, 0.01, 'bearing')
+// green depth on the line of sight
+const r = g.greenRange(at(0, 150), box(0, 150, 10, 12), O); near(r.front, 138, 0.1, 'front'); near(r.back, 162, 0.1, 'back'); assert.equal(r.est, false)
+assert.equal(g.greenRange(at(0, 150), null, O).est, true)
+// hazards
+const hz = (z, pin = at(0, 170), tee = false, line = [O, pin]) => g.hazards(z, line, O, pin, C, tee)
+let h = hz([{ t: 'b', p: box(15, 165, 4, 5) }]); assert.equal(h.length, 1); assert.equal(h[0].side, 'right'); assert.ok(h[0].danger); near(h[0].reach, 160.4, 0.6, 'reach')
+h = hz([{ t: 'b', p: box(-15, 165, 4, 5) }]); assert.equal(h[0].side, 'left')
+h = hz([{ t: 'w', p: box(0, 60, 30, 10) }]); assert.equal(h[0].side, 'ahead'); assert.ok(h[0].carry && !h[0].danger)
+near(h[0].reach, 50, 0.3, 'water reach')
+assert.equal(hz([{ t: 'b', p: box(70, 165, 4, 5) }]).length, 0, 'far off line')
+assert.equal(hz([{ t: 'b', p: box(0, -40, 4, 5) }]).length, 0, 'behind')
+assert.equal(hz([{ t: 'b', p: box(0, 300, 4, 5) }], at(0, 400)).length, 0, 'out of reach')
+assert.ok(hz([{ t: 'b', p: box(0, 0, 5, 5) }])[0].lying)
+// dogleg: hazard at the corner counts, one on the straight line to the green does not
+const bend = [O, at(0, 200), at(150, 300)]
+assert.equal(hz([{ t: 'b', p: box(5, 205, 4, 4) }], at(150, 300), true, bend).length, 1)
+assert.equal(hz([{ t: 'b', p: box(90, 180, 4, 4) }], at(150, 300), true, bend).length, 0)
+// orientation: upright phone (beta 90), sensor frame aligned with north. alpha 0 looks north, alpha 270 looks east
+near(g.wrap(g.camHeading(g.rotation(0, 90, 0))), 0, 1e-6, 'north'); near(g.wrap(g.camHeading(g.rotation(270, 90, 0)) - 90), 0, 1e-6, 'east')
+for (const b of [20, 60, 90, 110]) near(g.wrap(g.refHeading(g.rotation(270, b, 0)) - 90), 0, 1e-6, 'ref ' + b)
+near(g.camPitch(g.rotation(0, 100, 0)), 10, 1e-6, 'tilted back looks up'); near(g.camPitch(g.rotation(0, 80, 0)), -10, 1e-6, 'down')
+// projection: object 10 deg right of centre lands right; higher lands up
+const R = g.rotation(270, 90, 0), T = Math.tan(10 * Math.PI / 180)
+let p = g.project(R, 0, 0, 1000, [100, -100 * T, 0]); near(p[0], 1000 * T, 0.01, 'right'); near(p[1], 0, 1e-6, 'level')
+p = g.project(R, 0, 0, 1000, [100, 0, 10]); near(p[1], -100, 0.01, 'up'); assert.equal(g.project(R, 0, 0, 1000, [-100, 0, 0]), null)
+// arbitrary sensor zero: sensor says 0 but the phone truly faces 90
+p = g.project(g.rotation(0, 90, 0), 90, 0, 1000, [100, 0, 0]); near(p[0], 0, 1e-6, 'yaw offset')
+p = g.project(R, 0, 5, 1000, [100, 0, 0]); near(p[1], -1000 * Math.tan(5 * Math.PI / 180), 0.01, 'pitch offset')
+// real data: every mapped hole's card length should be near its drawn length; hazards from each home tee
+const geo = JSON.parse(fs.readFileSync(new URL('../data/geo.json', import.meta.url)))
+for (const id of ['long-reef-golf-club', 'wakehurst-golf-club']) {
+  const c = geo.find((x) => x.id === id), Z = c.z.map((z) => ({ t: z[0], p: z.slice(1).map((q) => [q[0] / 1e6, q[1] / 1e6]) }))
+  console.log(c.n)
+  c.h.forEach((h, i) => {
+    const l = h.l.map((q) => [q[0] / 1e6, q[1] / 1e6]), pin = l.at(-1), s = g.suggest(C, g.metres(l[0], pin), true)
+    assert.ok(h.g?.length > 3)
+    console.log(i + 1, Math.round(g.metres(l[0], pin)), s.club, s.note, '|', g.hazards(Z, l, l[0], pin, C, true).map((x) => (x.danger ? '!' : '') + (x.carry ? '^' : '') + g.warning(x)).join('; '))
+  })
+}
+console.log('ok')

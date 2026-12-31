@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>AK Golf</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0f3a26">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="AK Golf">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="stage">
+  <div id="map"></div>
+  <div id="ar" hidden>
+    <video id="cam" playsinline muted autoplay></video>
+    <canvas id="over"></canvas>
+    <div id="arstart"><p id="arwhy">See the flag, green, bunkers and water through the camera.</p><button id="arbtn" class="big">Start camera</button><p class="small">Safari will ask for the camera and for motion access. Allow both.</p></div>
+    <div id="aligning" hidden><p>Drag the flag onto the real flag</p><button id="aligndone" class="big">Done</button></div>
+  </div>
+  <div id="target" hidden><div id="ttext"></div><div class="row"><button id="tset"></button><button id="tclose">Close</button></div></div>
+  <div id="warn"></div>
+</main>
+<header>
+  <button id="course" class="glass"></button>
+  <div id="mode" role="group" aria-label="View"><button data-m="map">Map</button><button data-m="ar">AR</button></div>
+  <button id="more" class="glass" aria-label="Scorecard and settings">Card</button>
+</header>
+<div id="status" class="glass" role="status"></div>
+<div id="tools">
+  <button id="recenter" class="glass">Hole</button>
+  <button id="me" class="glass">Me</button>
+  <button id="align" class="glass" hidden>Line up</button>
+</div>
+<footer>
+  <div class="hole"><button id="prev" aria-label="Previous hole">&#8249;</button><div id="hinfo"></div><button id="next" aria-label="Next hole">&#8250;</button></div>
+  <div id="dist" role="group" aria-label="Pin position"></div>
+  <div class="last"><div id="club"></div><div class="strokes"><button id="minus" aria-label="One stroke less">&minus;</button><div id="strokes"></div><button id="plus" aria-label="Add a stroke">+</button></div></div>
+</footer>
+<div id="sheet" hidden><div id="sheethead"><h1></h1><button id="sheetclose">Close</button></div><div id="sheetbody"></div></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
