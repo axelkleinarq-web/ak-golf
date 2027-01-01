@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import * as g from '../core.js'
+import * as K from '../caddie.js'
 import * as L from '../shots.js'
 const near = (a, b, t, m) => assert.ok(Math.abs(a - b) <= t, `${m}: ${a} vs ${b}`)
 const C = g.DEFAULT_CLUBS, O = [-33.77, 151.24]
@@ -56,6 +57,13 @@ p = g.project(R, 0, 5, 1000, [100, 0, 0]); near(p[1], -1000 * Math.tan(5 * Math.
   assert.equal(L.kind(o, null, at(0, 4), false), 'penalty'); assert.equal(L.kind(o, 'Driver', at(0, 4), false), 'shot', 'replayed from the tee')
   assert.equal(L.kind(o, null, at(0, 200), false), 'shot'); assert.equal(L.kind(o, null, at(0, 4), true), 'putt'); assert.equal(L.kind(o, '9 iron', at(0, 90), true), 'shot', 'chip with a club in hand')
   assert.equal(L.kind(o, null, null, false), 'shot', 'no GPS')
+}
+// the caddie, on holes from the real maps
+{
+  const geo = JSON.parse(fs.readFileSync(new URL('../data/geo.json', import.meta.url)))
+  const ask = (id, i) => { const l = geo.find((c) => c.id === id).h[i].l.map((q) => [q[0] / 1e6, q[1] / 1e6]), pin = l.at(-1), m = K.readMap(fs.readFileSync(new URL(`../data/g/${id}.txt`, import.meta.url), 'utf8').split('\n')[i]); return K.plan({ map: m, field: K.wayLeft(m, pin), at: l[0], pin, green: pin, clubs: C, onTee: true, plain: g.suggest(C, g.metres(l[0], pin), true) }) }
+  assert.equal(K.advice(ask('long-reef-golf-club', 1)), 'At the flag')
+  const five = ask('long-reef-golf-club', 4); assert.equal(five.club, '3 hybrid'); assert.match(K.advice(five), /right, avoid water/)
 }
 // real data: every mapped hole's card length should be near its drawn length; hazards from each home tee
 const geo = JSON.parse(fs.readFileSync(new URL('../data/geo.json', import.meta.url)))

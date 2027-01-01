@@ -1,6 +1,7 @@
 import * as maplibregl from './vendor/maplibre-gl.mjs'
 import * as g from './core.js'
 import * as L from './shots.js'
+import * as K from './caddie.js'
 import { ar, start, stop, reset } from './ar.js'
 maplibregl.setWorkerUrl(new URL('./vendor/maplibre-gl-worker.mjs', import.meta.url).href)
 
@@ -35,11 +36,33 @@ const par = (i) => card()?.h[i]?.[0] || 0
 const clubs = () => L.real(S.clubs, S.shots, S.useReal)
 const scores = () => (S.rounds[S.course] ||= [])
 
+// The caddie's map of each hole, with trees. null = none for this course, the plain suggestion is used.
+const grids = {}
+async function loadGrid(id) {
+  if (id in grids || !course.h.some((h) => h.l)) return
+  grids[id] = null
+  try { const r = await fetch(`data/g/${id}.txt`); if (!r.ok) throw 0; grids[id] = (await r.text()).split('\n'); update(); drawMap() } catch { setTimeout(() => delete grids[id], 30000) }
+}
+function caddie(at, pin, onTee, plain) {
+  const line = grids[S.course]?.[S.hole]
+  if (!line || !at || !pin || !plain || hole.mine || !hole.green) return null
+  hole.map ||= K.readMap(line)
+  hole.field ||= hole.map && K.wayLeft(hole.map, hole.green)
+  // thought through again after moving 5 m or when something changed, so the advice does not flicker
+  const key = [pin, onTee, S.shots.length, S.useReal, JSON.stringify(S.clubs), plain.club].join()
+  if (hole.key !== key || g.metres(hole.from, at) > 5) {
+    hole.key = key; hole.from = at
+    hole.plan = K.plan({ map: hole.map, field: hole.field, at, pin, green: hole.green, clubs: clubs(), onTee, plain })
+  }
+  return hole.plan
+}
+
 function openCourse(id, h) {
   course = geo.find((c) => c.id === id) || geo.find((c) => c.home === 1)
   S.course = course.id
   course.zones ||= course.z.map((z) => ({ t: z[0], p: z.slice(1).map(pt) }))
   ar.decl = course.d
+  loadGrid(course.id)
   openHole(h ?? 0)
 }
 function openHole(i) {
@@ -68,9 +91,14 @@ function state() {
   // on the green unless another club is in hand. Once putting, a GPS wobble off the edge does not end it.
   const sel = S.sel[hid()], full = clubs(), putting = at.p && hole.green && L.putts(S.shots, S.course, S.hole) && g.metres(at.p, hole.green) < 25
   const green = !at.sim && (!sel || sel === 'Putter') && !!(sel || putting || g.onGreen(hole.green, hole.ring, at.p))
-  const inHand = full.find((c) => c.n === sel)
-  const haz = at.p && pin && !green ? g.hazards(course.zones, hole.line || [at.p, pin], at.p, pin, inHand?.hi ? [{ ...inHand, t: 0 }] : full, onTee).map((h) => ({ ...h, ring: course.zones[h.zone].p })) : []
-  return { sel, green, at: at.p, sim: at.sim, far: at.far, r, pin, d, onTee, strokes, haz, ring: hole.ring, club: g.suggest(clubs(), d ?? (cardLen(S.hole) || null), onTee) }
+  const plain = g.suggest(full, d ?? (cardLen(S.hole) || null), onTee), p = green ? null : caddie(at.p, pin, onTee, plain)
+  const club = p && !p.plain ? { ...full.find((c) => c.n === p.club), club: p.club, note: K.advice(p) } : plain && p ? { ...plain, note: plain.note || 'at the flag' } : plain
+  const aim = p && !p.plain ? p.target : null
+  // warnings look along the shot the caddie advises, with the club in hand or the advised one
+  const inHand = full.find((c) => c.n === (sel || (aim && p.club)))
+  const way = aim ? (g.metres(aim, pin) > 40 ? [at.p, aim, pin] : [at.p, aim]) : hole.line || [at.p, pin]
+  const haz = at.p && pin && !green ? g.hazards(course.zones, way, at.p, way.length === 2 ? way[1] : pin, inHand?.hi ? [{ ...inHand, t: 0 }] : full, onTee).map((h) => ({ ...h, ring: course.zones[h.zone].p })) : []
+  return { sel, green, aim, left: p?.left, at: at.p, sim: at.sim, far: at.far, r, pin, d, onTee, strokes, haz, ring: hole.ring, club }
 }
 let now = null
 ar.get = () => now || (now = state())
@@ -109,11 +137,11 @@ function update() {
     D.replaceChildren(t)
     if (!hole.green && near) { const b = el('button', { className: 'wide', textContent: 'I am on the green' }); b.onclick = markHere; D.append(b) }
   }
-  const o = L.open(S.shots, S.course, S.hole), gone = o?.a && !s.sim ? g.metres(o.a, s.at) : 0, tip = s.club ? s.club.club + (s.club.note ? ', ' + s.club.note : '') : ''
+  const o = L.open(S.shots, S.course, S.hole), gone = o?.a && !s.sim ? g.metres(o.a, s.at) : 0
   const so = gone >= 10 ? `${o.club || 'Last shot'}: ${Math.round(gone)} m so far` : ''
   const [big, note, small] = s.green ? ['On the green', 'Count your putts with +', 'Chipping? Tap for a club']
-    : s.sel ? [s.sel, 'in hand, + when you hit', so || (tip && s.club.club !== s.sel ? 'Suggested: ' + tip : 'Tap to change')]
-    : [s.club ? s.club.club : 'Choose club', 'suggested' + (s.club?.note ? ', ' + s.club.note : s.d == null ? ', by card length' : ''), so || 'Tap to choose your club']
+    : s.sel ? [s.sel, 'in hand, + when you hit', so || (s.club && s.club.club !== s.sel ? 'Suggested: ' + s.club.club : 'Tap to change')]
+    : [s.club ? s.club.club : 'Choose club', s.aim ? s.club.note : 'suggested' + (s.club?.note ? ', ' + s.club.note : s.d == null ? ', by card length' : ''), so || 'Tap to choose your club']
   $('club').replaceChildren(el('b', { textContent: big }), note, el('span', { textContent: small })); $('club').classList.toggle('inhand', !!s.sel && !s.green)
   const tot = g.totals(scores(), course.h.map((_, i) => par(i)))
   $('strokes').replaceChildren(el('b', { textContent: s.strokes }), s.green ? `${L.putts(S.shots, S.course, S.hole)} putts` : tot.holes ? `total ${tot.strokes}` : 'strokes')
@@ -145,7 +173,7 @@ function initMap() {
     container: 'map', center: lnglat(course.c), zoom: 16, maxZoom: 20.5, attributionControl: false, pitchWithRotate: false,
     style: {
       version: 8, sources: {
-        sat: { type: 'raster', tileSize: 128, maxzoom: 19, tiles: ['https://maps.six.nsw.gov.au/arcgis/rest/services/public/NSW_Imagery/MapServer/tile/{z}/{y}/{x}'], attribution: '© NSW Spatial Services · © OpenStreetMap contributors' },
+        sat: { type: 'raster', tileSize: 128, maxzoom: 19, tiles: ['https://maps.six.nsw.gov.au/arcgis/rest/services/public/NSW_Imagery/MapServer/tile/{z}/{y}/{x}'], attribution: '© NSW Spatial Services · © OpenStreetMap contributors · trees © Meta/WRI' },
         o: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
       },
       layers: [
@@ -190,20 +218,21 @@ function drawMap() {
   course.zones.forEach((z, i) => f.push(F('Polygon', ringLL(z.p), { c: z.t === 'w' ? '#35a7ff' : '#f5ac1c', o: hot.has(i) ? 0.45 : 0.12 })))
   if (hole.ring) f.push(F('Polygon', ringLL(hole.ring), { c: '#6dff9c', o: 0.25 }))
   if (hole.line) f.push(F('LineString', hole.line.map(lnglat), { k: 'path' }))
-  if (s.at && s.pin) f.push(F('LineString', (target ? [s.at, target, s.pin] : [s.at, s.pin]).map(lnglat), { k: 'shot' }))
+  if (s.at && s.pin) f.push(F('LineString', (target ? [s.at, target, s.pin] : s.aim ? [s.at, s.aim, ...(s.left > 30 ? [s.pin] : [])] : [s.at, s.pin]).map(lnglat), { k: 'shot' }))
   map.getSource('o').setData({ type: 'FeatureCollection', features: f })
   marks.forEach((m) => m.remove()); marks = []
-  const put = [], me = s.at && map.project(lnglat(s.at))
+  const put = [], me = s.at && map.project(lnglat(s.at)), ring = s.aim && !target && map.project(lnglat(s.aim))
   s.haz.slice(0, 8).forEach((h) => {
     let q = map.project(lnglat(h.at))
-    // next to the position dot instead of under it
-    const close = me && Math.hypot(me.x - q.x, me.y - q.y) < 34
-    if (close) q = { x: me.x - 36, y: me.y - 11 }
+    // beside the position dot or the aim ring instead of under it
+    const by = [[me, s.at], [ring, s.aim]].find(([m]) => m && Math.abs(m.x - q.x) < 50 && q.y > m.y - 42 && q.y < m.y + 20), close = !!by
+    if (close) q = { x: by[0].x - 46, y: by[0].y - 11 }
     if (put.some((o) => Math.abs(o.x - q.x) < 58 && Math.abs(o.y - q.y) < 24)) return
     put.push(q)
-    mark(close ? s.at : h.at, el('div', { className: 'mk ' + (h.t === 'w' ? 'w2' : 'b'), textContent: Math.round(h.reach) + (h.carry ? '–' + Math.ceil(h.over) : '') }), close ? { anchor: 'right', offset: [-16, 0] } : { anchor: 'top' })
+    mark(close ? by[1] : h.at, el('div', { className: 'mk ' + (h.t === 'w' ? 'w2' : 'b'), textContent: Math.round(h.reach) + (h.carry ? '–' + Math.ceil(h.over) : '') }), close ? { anchor: 'right', offset: [-18, 0] } : { anchor: 'top' })
   })
   if (s.pin) { const flag = el('div'); flag.innerHTML = '<svg width="30" height="42" viewBox="0 0 30 42"><path d="M4 41V2" stroke="#fff" stroke-width="3"/><path d="M5 2l22 8-22 8z" fill="#f5ac1c" stroke="#10241a"/></svg>'; mark(s.pin, flag, { anchor: 'bottom-left', offset: [-4, 0] }) }
+  if (s.aim && !target) mark(s.aim, el('div', { className: 'aim', title: 'Aim here' }))
   if (s.at) mark(s.at, el('div', { className: 'you' + (s.sim ? ' sim' : '') }))
   if (target) mark(target, el('div', { className: 'mk', textContent: '+' }))
 }
@@ -410,7 +439,7 @@ $('more').onclick = () => {
   kids.push(fin, clubs, prac)
   if (hole.mine) { const b = el('button', { className: 'act', textContent: 'Remove my green on hole ' + (S.hole + 1) }); b.onclick = () => { if (confirm('Remove the green you marked?')) { delete S.greens[hid()]; save(); openHole(S.hole); closeSheet() } }; kids.push(b) }
   if (S.past.length) kids.push(el('h2', { textContent: 'Past rounds' }), ...S.past.slice(0, 20).map((r) => el('div', { className: 'item', textContent: `${r.s} ${r.x ? '(' + r.x + ')' : ''}` }, el('small', { textContent: `${r.d} · ${r.n} · ${r.h} holes` }))))
-  kids.push(el('p', { className: 'note', textContent: 'Distances are straight lines. Wind, slope and lie are not counted. Bunkers and water come from the open map, so one that is not mapped gives no warning.' }), el('p', { className: 'note', textContent: 'Map data © OpenStreetMap contributors, Open Database Licence. Imagery © State of New South Wales (Spatial Services). Heights: Terrain Tiles, SRTM.' }))
+  kids.push(el('p', { className: 'note', textContent: 'The caddie looks for trees, water, bunkers and bends, for a golfer around a 28 handicap. It is advice from maps, so trust your eyes first. Distances are straight lines. Wind, slope and lie are not counted. Bunkers and water come from the open map, so one that is not mapped gives no warning.' }), el('p', { className: 'note', textContent: 'Map data © OpenStreetMap contributors, Open Database Licence. Imagery © State of New South Wales (Spatial Services). Heights: Terrain Tiles, SRTM. Trees: High Resolution Canopy Height Maps, Meta and World Resources Institute, CC BY 4.0.' }))
   sheet('Scorecard', ...kids)
 }
 function keyBox() {

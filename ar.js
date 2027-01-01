@@ -117,7 +117,7 @@ export function draw() {
   if (s.ring) shape(s.ring, 'rgba(70,220,120,.35)', '#7dffa8')
   const boxes = [], labels = [], foot = see(s.pin), top = see(s.pin, 2.3)
   // hazards: nearest danger first, labels lifted so they do not cover each other
-  s.haz.slice(0, 6).forEach((h) => {
+  s.haz.filter((h) => h.danger || h.carry).slice(0, 3).forEach((h) => {
     if (h.t === 'b' && h.ring.length < 60) shape(h.ring, 'rgba(245,172,28,.4)', C.b)
     const p = see(h.at)
     if (!p || p[0] < -20 || p[0] > W + 20) return
@@ -129,6 +129,7 @@ export function draw() {
     if (foot && Math.abs(x - foot[0]) < w + 8) { const go = x < foot[0] ? -1 : 1, t = foot[0] + go * (w + 8); x = t < w || t > W - w ? foot[0] - go * (w + 8) : t }
     x = Math.max(w + 4, Math.min(W - w - 4, x))
     for (let i = 0; i < 12 && boxes.some((b) => x + w > b.x0 && x - w < b.x1 && y > b.y0 - 3 && y - 26 < b.y1 + 3); i++) y -= 14
+    if (y < 140) return   // no room left under the top bar
     c.strokeStyle = h.t === 'w' ? C.w : C.b; c.lineWidth = h.danger ? 3 : 1.5
     c.beginPath(); c.moveTo(p[0], p[1]); c.lineTo(x, y); c.stroke()
     const put = () => pill(c, x, y, text, h.t === 'w' ? '#0b66b0' : h.danger ? C.b : 'rgba(255,226,160,.95)', h.t === 'w' ? '#fff' : '#10241a', h.danger ? 15 : 13)
@@ -136,6 +137,13 @@ export function draw() {
     labels.push(put)
   })
   labels.forEach((f) => f())
+  // where the caddie says to aim, when that is not the flag
+  const aim = s.aim && see(s.aim)
+  if (aim && aim[0] > 0 && aim[0] < W) {
+    c.strokeStyle = '#0c2217'; c.lineWidth = 8; c.beginPath(); c.ellipse(aim[0], aim[1], 30, 11, 0, 0, 7); c.stroke()
+    c.strokeStyle = '#7dffa8'; c.lineWidth = 4; c.beginPath(); c.ellipse(aim[0], aim[1], 30, 11, 0, 0, 7); c.stroke()
+    pill(c, Math.max(60, Math.min(W - 60, aim[0])), aim[1] + 48, 'Aim here ' + Math.round(Math.hypot(...g.xy(s.at, s.aim))) + ' m', '#7dffa8', '#10241a', 16)
+  }
   // flag: real size when close, never smaller than readable
   const v = g.xy(s.at, s.pin), az = (Math.atan2(v[0], v[1]) * 180) / Math.PI
   const turn = g.wrap(az - (g.camHeading(ar.R) + ar.yaw))
