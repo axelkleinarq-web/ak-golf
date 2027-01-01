@@ -48,6 +48,15 @@ p = g.project(R, 0, 5, 1000, [100, 0, 0]); near(p[1], -1000 * Math.tan(5 * Math.
   assert.deepEqual([st.n, st.missed, st.typ, st.lo, st.hi, st.best], [5, 1, 184, 179, 189, 190])
   assert.equal(g.suggest(L.real(C, more, true), 185, false).club, '3 iron'); assert.notEqual(g.suggest(L.real(C, more, false), 185, false).club, '3 iron')
 }
+// the green, and what + means
+{
+  const R = box(0, 0, 10, 12)
+  assert.ok(g.onGreen(O, R, at(5, 5)) && g.onGreen(O, R, at(12.5, 0)) && !g.onGreen(O, R, at(16, 0)) && g.onGreen(O, null, at(11, 0)) && !g.onGreen(null, null, O))
+  const o = { a: O, club: 'Driver' }
+  assert.equal(L.kind(o, null, at(0, 4), false), 'penalty'); assert.equal(L.kind(o, 'Driver', at(0, 4), false), 'shot', 'replayed from the tee')
+  assert.equal(L.kind(o, null, at(0, 200), false), 'shot'); assert.equal(L.kind(o, null, at(0, 4), true), 'putt'); assert.equal(L.kind(o, '9 iron', at(0, 90), true), 'shot', 'chip with a club in hand')
+  assert.equal(L.kind(o, null, null, false), 'shot', 'no GPS')
+}
 // real data: every mapped hole's card length should be near its drawn length; hazards from each home tee
 const geo = JSON.parse(fs.readFileSync(new URL('../data/geo.json', import.meta.url)))
 for (const id of ['long-reef-golf-club', 'wakehurst-golf-club']) {

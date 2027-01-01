@@ -72,3 +72,5 @@ td input{width:72px!important;text-align:right}
 .club{text-align:left;font-weight:600}.club small{display:block;font-weight:400;color:#3f5148}
 .check{display:flex;gap:12px;align-items:center;margin:10px 0}#sheetbody .check input{width:26px;height:26px;flex:none}
 .shot{display:flex;justify-content:space-between;align-items:center}.shot b{font-size:20px}.shot .act{margin:0 0 0 10px;white-space:nowrap;flex:none}
+#club.inhand{background:var(--g);color:#fff}#club.inhand b{color:var(--y)}#club.inhand span{color:#fff}
+.grid .sel{outline:3px solid var(--g);outline-offset:-3px}

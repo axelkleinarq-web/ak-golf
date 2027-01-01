@@ -1,10 +1,12 @@
 // Shot log: which club, from where, to where. Pure logic, no browser APIs.
-// A shot: { c course, h hole, n stroke number, club, a start, b end, d metres, by stroke that ended it, t time, part, out, done }
+// A shot: { c course, h hole, n stroke number, club (null = not chosen, 'Putter' = on the green, never measured), a start, b end, d metres, by stroke that ended it, t time, part, out, done }
 import { metres } from './core.js'
 export const NEED = 5   // measured shots before a club's real distance is used
 
 // The shot still waiting for its end on this hole.
 export const open = (shots, c, h) => { const s = shots.filter((x) => x.c === c && x.h === h && !x.done).at(-1); return s && s.by == null ? s : null }
+
+export const before = (shots, shot) => shots.slice(0, shots.indexOf(shot)).filter((x) => x.c === shot.c && x.h === shot.h && !x.done).at(-1) || null
 
 export function close(shot, p) {
   if (!shot || !shot.a || !p || shot.club === 'Putter') return null
@@ -19,6 +21,11 @@ export function undo(shots, c, h, n) {
   return left
 }
 // Counts towards the club's distance: a measured full shot. Under 10 m or over 330 m is a slip or a GPS fault.
+// What + means, once the position is known. o = the shot still open, club = the one chosen for this stroke.
+// putt: on the green. penalty: same spot, no new club. shot: a normal stroke from here.
+export const kind = (o, club, p, green) => club === 'Putter' || (!club && green) ? 'putt' : p && o?.a && !club && metres(o.a, p) < 10 ? 'penalty' : 'shot'
+export const putts = (shots, c, h) => shots.filter((x) => x.c === c && x.h === h && !x.done && x.club === 'Putter').length
+
 export const counts = (x) => x.d >= 10 && x.d <= 330 && !x.part && !x.out
 const at = (v, q) => { const i = (v.length - 1) * q, k = Math.floor(i); return v[k] + ((v[k + 1] ?? v[k]) - v[k]) * (i - k) }
 

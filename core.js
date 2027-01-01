@@ -60,6 +60,14 @@ export function greenRange(green, ring, at) {
   return { front: f, mid, back: b, est, pts: { front: pt(f), mid: green, back: pt(b) } }
 }
 
+// On the green: inside its outline or within 3 m of it. No outline: within 12 m of the middle.
+export function onGreen(green, ring, p) {
+  if (!green || !p) return false
+  if (!ring) return metres(green, p) <= 12
+  const r = ring.map((q) => xy(p, q))
+  return inside(r, [0, 0]) || densify(r, 1).some((q) => Math.hypot(...q) <= 3)
+}
+
 export function suggest(clubs, dist, onTee) {
   if (dist == null || dist > 700) return null
   if (dist <= 12) return { club: 'Putter', note: '' }
@@ -118,8 +126,8 @@ function place(path, p) {
   return best
 }
 
-const densify = (r) => r.flatMap((a, i) => {
-  const b = r[(i + 1) % r.length], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 4))
+const densify = (r, step = 4) => r.flatMap((a, i) => {
+  const b = r[(i + 1) % r.length], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / step))
   return Array.from({ length: n }, (_, k) => [a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n])
 })
 

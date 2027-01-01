@@ -1,5 +1,5 @@
 // Opens without signal: answer from the saved copy, refresh it in the background for next time.
-const CACHE = 'ak-golf-4'
+const CACHE = 'ak-golf-5'
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'ar.js', 'core.js', 'shots.js', 'elev.js', 'icon-180.png', 'manifest.webmanifest', 'data/geo.json', 'data/cards.bin',
   'vendor/maplibre-gl.css', 'vendor/maplibre-gl.mjs', 'vendor/maplibre-gl-shared.mjs', 'vendor/maplibre-gl-worker.mjs']
 self.addEventListener('install', (e) => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES))) })
