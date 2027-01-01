@@ -1,5 +1,6 @@
 import * as maplibregl from './vendor/maplibre-gl.mjs'
 import * as g from './core.js'
+import * as L from './shots.js'
 import { ar, start, stop, reset } from './ar.js'
 maplibregl.setWorkerUrl(new URL('./vendor/maplibre-gl-worker.mjs', import.meta.url).href)
 
@@ -10,7 +11,7 @@ const lnglat = (p) => [p[1], p[0]]
 
 // ---- Saved on the phone ----
 const KEY = 'ak-golf'
-const S = Object.assign({ course: 'long-reef-golf-club', hole: 0, clubs: g.DEFAULT_CLUBS, rounds: {}, greens: {}, tee: {}, past: [] }, JSON.parse(localStorage.getItem(KEY) || '{}'))
+const S = Object.assign({ course: 'long-reef-golf-club', hole: 0, clubs: g.DEFAULT_CLUBS, rounds: {}, greens: {}, tee: {}, past: [], shots: [], useReal: true }, JSON.parse(localStorage.getItem(KEY) || '{}'))
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)) } catch { say('This phone is not saving. Private browsing may be on.') } }
 
 let geo = [], cards = null, course = null, hole = null, gps = null, gpsWhy = '', gpsOff = false, watchId = null, pinAt = 'mid', custom = {}, target = null, mode = 'map', practice = false, map = null, mapReady = false, picked = false
@@ -31,6 +32,7 @@ const card = () => cards?.[S.course]
 const teeName = () => { const t = card()?.t; if (!t) return ''; return t[S.tee[S.course]] ? S.tee[S.course] : Object.keys(t)[0] }
 const cardLen = (i) => { const m = card()?.t[teeName()]?.[i]; return m > 40 ? m : 0 }
 const par = (i) => card()?.h[i]?.[0] || 0
+const clubs = () => L.real(S.clubs, S.shots, S.useReal)
 const scores = () => (S.rounds[S.course] ||= [])
 
 function openCourse(id, h) {
@@ -63,8 +65,8 @@ function state() {
   const strokes = scores()[S.hole] || 0
   const onTee = at.p ? (hole.tee ? g.metres(at.p, hole.tee) < 40 : strokes === 0) : true
   const d = at.p && pin ? g.metres(at.p, pin) : null
-  const haz = at.p && pin ? g.hazards(course.zones, hole.line || [at.p, pin], at.p, pin, S.clubs, onTee).map((h) => ({ ...h, ring: course.zones[h.zone].p })) : []
-  return { at: at.p, sim: at.sim, far: at.far, r, pin, d, onTee, strokes, haz, ring: hole.ring, club: g.suggest(S.clubs, d ?? (cardLen(S.hole) || null), onTee) }
+  const haz = at.p && pin ? g.hazards(course.zones, hole.line || [at.p, pin], at.p, pin, clubs(), onTee).map((h) => ({ ...h, ring: course.zones[h.zone].p })) : []
+  return { at: at.p, sim: at.sim, far: at.far, r, pin, d, onTee, strokes, haz, ring: hole.ring, club: g.suggest(clubs(), d ?? (cardLen(S.hole) || null), onTee) }
 }
 let now = null
 ar.get = () => now || (now = state())
@@ -103,9 +105,10 @@ function update() {
     D.replaceChildren(t)
     if (!hole.green && near) { const b = el('button', { className: 'wide', textContent: 'I am on the green' }); b.onclick = markHere; D.append(b) }
   }
-  $('club').replaceChildren(...(s.club ? [el('b', { textContent: s.club.club }), s.club.note || (s.d == null ? 'by card length' : 'full swing')] : []))
+  const o = L.open(S.shots, S.course, S.hole), gone = o?.a && !s.sim && o.club !== 'Putter' ? g.metres(o.a, s.at) : 0
+  $('club').replaceChildren(el('b', { textContent: s.club ? s.club.club : 'Choose club' }), s.club ? s.club.note || (s.d == null ? 'by card length' : 'full swing') : '', el('span', { textContent: gone >= 10 ? `${o.club}: ${Math.round(gone)} m. At ball? Tap` : 'Tap to record your club' }))
   const tot = g.totals(scores(), course.h.map((_, i) => par(i)))
-  $('strokes').replaceChildren(el('b', { textContent: s.strokes }), tot.holes ? `${tot.strokes} (${cards ? g.signed(tot.diff) : tot.holes + 'h'})` : 'strokes')
+  $('strokes').replaceChildren(el('b', { textContent: s.strokes }), tot.holes ? `total ${tot.strokes}` : 'strokes')
   const off = gpsOff && s.sim && !practice && mode === 'map' && !!hole.green
   if (Date.now() > sayUntil) {
     if (off) $('status').replaceChildren('Location is off, so this is from the tee. ', el('u', { textContent: 'Turn on' }))
@@ -184,11 +187,12 @@ function drawMap() {
   marks.forEach((m) => m.remove()); marks = []
   const put = [], me = s.at && map.project(lnglat(s.at))
   s.haz.slice(0, 8).forEach((h) => {
-    const q = map.project(lnglat(h.at))
-    if (put.some((o) => Math.abs(o.x - q.x) < 46 && Math.abs(o.y - q.y) < 24)) return
-    put.push(q)
+    let q = map.project(lnglat(h.at))
     // next to the position dot instead of under it
     const close = me && Math.hypot(me.x - q.x, me.y - q.y) < 34
+    if (close) q = { x: me.x - 36, y: me.y - 11 }
+    if (put.some((o) => Math.abs(o.x - q.x) < 58 && Math.abs(o.y - q.y) < 24)) return
+    put.push(q)
     mark(close ? s.at : h.at, el('div', { className: 'mk ' + (h.t === 'w' ? 'w2' : 'b'), textContent: Math.round(h.reach) + (h.carry ? '–' + Math.ceil(h.over) : '') }), close ? { anchor: 'right', offset: [-16, 0] } : { anchor: 'top' })
   })
   if (s.pin) { const flag = el('div'); flag.innerHTML = '<svg width="30" height="42" viewBox="0 0 30 42"><path d="M4 41V2" stroke="#fff" stroke-width="3"/><path d="M5 2l22 8-22 8z" fill="#f5ac1c" stroke="#10241a"/></svg>'; mark(s.pin, flag, { anchor: 'bottom-left', offset: [-4, 0] }) }
@@ -199,7 +203,7 @@ function targetText() {
   const s = now || state(), t = []
   if (s.at) t.push(el('b', { textContent: Math.round(g.metres(s.at, target)) + ' m' }), ' to here')
   if (s.pin) t.push(s.at ? ', then ' : '', el('b', { textContent: Math.round(g.metres(target, s.pin)) + ' m' }), ' to the flag')
-  const c = s.at && g.suggest(S.clubs, g.metres(s.at, target), s.onTee)
+  const c = s.at && g.suggest(clubs(), g.metres(s.at, target), s.onTee)
   if (c) t.push(el('div', { textContent: 'Club: ' + c.club + (c.note ? ', ' + c.note : '') }))
   $('ttext').replaceChildren(...t)
   const onGreen = hole.green && g.metres(target, hole.green) < 45
@@ -288,9 +292,69 @@ document.addEventListener('visibilitychange', () => {
 document.addEventListener('pointerdown', wake, { once: true })
 
 // ---- Strokes and holes ----
-const stroke = (d) => { const s = scores(); s[S.hole] = Math.max(0, (s[S.hole] || 0) + d); save(); update(); drawMap() }
-$('plus').onclick = () => stroke(1)
-$('minus').onclick = () => stroke(-1)
+const setStrokes = (n) => { scores()[S.hole] = Math.max(0, n); save(); update(); drawMap() }
+// A position good enough to measure with, taken now: after a walk with the phone asleep the last one is old.
+function fix() {
+  const ok = (p) => g.metres(p, hole.green || course.c) < 1500 ? p : null
+  if (practice || !navigator.geolocation) return Promise.resolve(null)
+  if (gps && Date.now() - gps.t < 4000 && gps.acc <= 10) return Promise.resolve(ok(gps.p))
+  const hole0 = hole
+  return new Promise((done) => navigator.geolocation.getCurrentPosition((e) => {
+    const p = [e.coords.latitude, e.coords.longitude]
+    gps = { p, acc: e.coords.accuracy, t: Date.now() }
+    done(e.coords.accuracy <= 25 && g.metres(p, hole0.green || course.c) < 1500 ? p : null)
+  }, () => done(gps && Date.now() - gps.t < 15000 && gps.acc <= 25 ? ok(gps.p) : null), { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 }))
+}
+const went = (shot) => shot?.d >= 10 ? `${shot.club} went ${shot.d} m` : ''
+// The ball is here: ends the shot before this one.
+async function endShot(pos, n) {
+  const o = L.open(S.shots, S.course, S.hole)
+  if (!o) return
+  o.by = n
+  const p = await pos
+  if (o.by === n && L.close(o, p) != null) { save(); return o }
+}
+// Playing a club: counts the stroke, starts this shot here and ends the last one here.
+async function play(club, pos) {
+  const n = (scores()[S.hole] || 0) + 1, s = now || state(), c = clubs().find((x) => x.n === club)
+  const ended = endShot(pos, n)
+  const shot = { c: S.course, h: S.hole, n, club, t: Date.now() }
+  S.shots.push(shot); setStrokes(n)
+  say(`Stroke ${n}: ${club}`)
+  const p = await pos
+  if (p) {
+    shot.a = p
+    // clearly less than a full swing to the flag: kept, but not used for the club's distance
+    if (c?.lo && hole.green && shot.h === S.hole && shot.c === S.course && g.metres(p, hole.green) < 0.85 * c.lo) shot.part = 1
+  }
+  const last = went(await ended)
+  save()
+  say(`Stroke ${n}: ${club}.` + (last ? ` ${last}.` : p || club === 'Putter' ? '' : practice || s.far ? ' Not measured: you are not on the hole.' : ' GPS too weak to measure this one.'))
+  update()
+}
+$('plus').onclick = async () => {
+  const n = (scores()[S.hole] || 0) + 1, o = L.open(S.shots, S.course, S.hole), pos = o?.a ? fix() : null
+  setStrokes(n)
+  const p = pos && await pos
+  // + at the ball also ends the last shot. Pressed on the spot (a penalty) it does not.
+  if (p && o.by == null && g.metres(o.a, p) >= 10) { const s = await endShot(p, n); if (went(s)) say(went(s)); update() }
+}
+$('minus').onclick = () => { const n = Math.max(0, (scores()[S.hole] || 0) - 1); S.shots = L.undo(S.shots, S.course, S.hole, n); setStrokes(n) }
+$('club').onclick = () => {
+  const pos = fix(), s = now || state(), o = L.open(S.shots, S.course, S.hole)
+  const grid = el('div', { className: 'grid' }, ...[...clubs(), { n: 'Putter' }].map((c) => {
+    const b = el('button', { className: s.club?.club === c.n ? 'best' : '' }, el('b', { textContent: c.n }), c.hi ? `${c.lo} to ${c.hi} m` : c.n === 'Putter' ? '' : 'no distance yet')
+    b.onclick = () => { closeSheet(); play(c.n, pos) }
+    return b
+  }))
+  const kids = [el('p', { className: 'note', textContent: 'Stand at your ball and tap the club you are about to hit. It counts the stroke for you, so there is no need to tap + as well.' }), grid]
+  if (o?.a && o.club !== 'Putter') {
+    const b = el('button', { className: 'act', textContent: `Only measure my ${o.club}` })
+    b.onclick = async () => { closeSheet(); const r = went(await endShot(pos, scores()[S.hole] || 0)); say(r || 'GPS too weak to measure this one.'); update() }
+    kids.push(b)
+  }
+  sheet('Which club?', ...kids)
+}
 $('next').onclick = () => openHole(S.hole + 1)
 $('prev').onclick = () => openHole(S.hole - 1)
 
@@ -324,7 +388,7 @@ $('more').onclick = () => {
     kids.unshift(s); if (C.x) kids.splice(1, 0, el('p', { className: 'note', textContent: 'This card may be out of date or has conflicting numbers. Check it against the printed one.' }))
   } else kids.push(el('h2', { textContent: 'Unlock the scorecards' }), keyBox())
   const fin = el('button', { className: 'act', textContent: 'Finish round' })
-  fin.onclick = () => { if (!t.holes || !confirm('Save this round and start fresh?')) return; S.past.unshift({ d: new Date().toLocaleDateString('en-AU'), n: course.n, s: t.strokes, h: t.holes, x: cards ? g.signed(t.diff) : '', all: sc.slice() }); S.rounds[S.course] = []; save(); $('more').onclick() }
+  fin.onclick = () => { if (!t.holes || !confirm('Save this round and start fresh?')) return; S.past.unshift({ d: new Date().toLocaleDateString('en-AU'), n: course.n, s: t.strokes, h: t.holes, x: cards ? g.signed(t.diff) : '', all: sc.slice() }); S.rounds[S.course] = []; S.shots.forEach((x) => { if (x.c === S.course) x.done = 1 }); save(); $('more').onclick() }
   const clubs = el('button', { className: 'act', textContent: 'My clubs' }); clubs.onclick = clubSheet
   const prac = el('button', { className: 'act', textContent: practice ? 'Use my real position' : 'Practise from the tee' }); prac.onclick = () => { practice = !practice; closeSheet() }
   kids.push(fin, clubs, prac)
@@ -341,9 +405,30 @@ function keyBox() {
 function clubSheet() {
   const rows = S.clubs.map((c, i) => {
     const f = (k) => { const x = el('input', { type: 'number', inputMode: 'numeric', value: c[k] ?? '' }); x.setAttribute('aria-label', `${c.n} ${k === 'lo' ? 'from' : 'to'} metres`); x.onchange = () => { const v = +x.value; S.clubs = S.clubs.map((d, j) => { if (j !== i) return d; const e = { ...d }; if (v > 0) e[k] = v; else delete e[k]; return e }); save() }; return el('td', {}, x) }
-    return el('tr', {}, el('td', { textContent: c.n }), f('lo'), f('hi'))
+    const st = L.stats(S.shots, c.n), name = el('button', { className: 'club' }, c.n, el('small', { textContent: st ? `real: ${st.n >= L.NEED ? `${st.lo} to ${st.hi}` : `about ${st.typ}`} m, ${st.n} shot${st.n > 1 ? 's' : ''}` : 'no shots yet' }))
+    name.onclick = () => shotSheet(c.n)
+    return el('tr', {}, el('td', {}, name), f('lo'), f('hi'))
   })
-  sheet('My clubs', el('p', { className: 'note', textContent: 'Your usual range in metres. A club with no numbers is never suggested.' }), el('table', {}, el('tr', {}, ...['Club', 'From', 'To'].map((x) => el('th', { textContent: x }))), ...rows))
+  const use = el('input', { type: 'checkbox', checked: S.useReal }); use.onchange = () => { S.useReal = use.checked; save() }
+  const out = el('button', { className: 'act', textContent: 'Share my shots' }); out.onclick = shareShots
+  sheet('My clubs', el('label', { className: 'check' }, use, `Suggest clubs from my real distances once a club has ${L.NEED} measured shots`),
+    el('p', { className: 'note', textContent: 'From and To are the ranges you set, in metres. Tap a club to see its shots.' }),
+    el('table', {}, el('tr', {}, ...['Club', 'From', 'To'].map((x) => el('th', { textContent: x }))), ...rows), out,
+    el('p', { className: 'note', textContent: 'Shots are kept on this phone only. Always open the app the same way: the Home Screen icon and a Safari tab keep separate records. The icon is the safer one, because Safari can clear a tab\'s records after 7 days without use.' }))
+}
+function shotSheet(club) {
+  const list = S.shots.filter((x) => x.club === club && x.d != null).reverse(), st = L.stats(S.shots, club)
+  const back = el('button', { className: 'act', textContent: 'Back to my clubs' }); back.onclick = clubSheet
+  sheet(club, el('p', { textContent: st ? `Typical ${st.typ} m, best ${st.best} m, from ${st.n} full shot${st.n > 1 ? 's' : ''}.` + (st.missed ? ` ${st.missed} mishit${st.missed > 1 ? 's' : ''} left out.` : '') : 'No full shots measured yet.' }),
+    ...list.slice(0, 100).map((x) => {
+      const b = el('button', { className: 'act', textContent: x.out ? 'Count it' : 'Leave out' })
+      b.onclick = () => { if (x.out) delete x.out; else x.out = 1; save(); shotSheet(club) }
+      return el('div', { className: 'item shot' }, el('div', {}, el('b', { textContent: x.d + ' m' }), el('small', { textContent: `${new Date(x.t).toLocaleDateString('en-AU')} · ${geo.find((c) => c.id === x.c)?.n || ''} hole ${x.h + 1}` + (x.part ? ' · part swing, not counted' : x.out ? ' · left out' : L.counts(x) ? '' : ' · not counted') })), x.part || (!x.out && !L.counts(x)) ? '' : b)
+    }), back)
+}
+async function shareShots() {
+  const text = ['date,course,hole,stroke,club,metres,counted'].concat(S.shots.filter((x) => x.d != null).map((x) => [new Date(x.t).toLocaleDateString('en-CA'), x.c, x.h + 1, x.n, x.club, x.d, L.counts(x) ? 'yes' : 'no'].join(','))).join('\n')
+  try { if (navigator.share) await navigator.share({ title: 'AK Golf shots', text }); else { await navigator.clipboard.writeText(text); alert('Shots copied.') } } catch (e) { if (e.name !== 'AbortError') alert('Sharing did not work on this phone.') }
 }
 
 // ---- Start ----
@@ -355,5 +440,6 @@ setMode('map')
 initMap()
 watch()
 setInterval(() => { update() }, 1000)
+navigator.storage?.persist?.().catch(() => {})
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {})
 export const debug = { ar, state: () => now }

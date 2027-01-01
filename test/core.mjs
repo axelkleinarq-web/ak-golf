@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import * as g from '../core.js'
+import * as L from '../shots.js'
 const near = (a, b, t, m) => assert.ok(Math.abs(a - b) <= t, `${m}: ${a} vs ${b}`)
 const C = g.DEFAULT_CLUBS, O = [-33.77, 151.24]
 const at = (e, n) => g.ll(O, [e, n]), box = (e, n, w, h) => [at(e - w, n - h), at(e + w, n - h), at(e + w, n + h), at(e - w, n + h)]
@@ -35,6 +36,18 @@ p = g.project(R, 0, 0, 1000, [100, 0, 10]); near(p[1], -100, 0.01, 'up'); assert
 // arbitrary sensor zero: sensor says 0 but the phone truly faces 90
 p = g.project(g.rotation(0, 90, 0), 90, 0, 1000, [100, 0, 0]); near(p[0], 0, 1e-6, 'yaw offset')
 p = g.project(R, 0, 5, 1000, [100, 0, 0]); near(p[1], -1000 * Math.tan(5 * Math.PI / 180), 0.01, 'pitch offset')
+// shot log
+{
+  const c = 'x', H = 0; let s = [{ c, h: H, n: 1, club: 'Driver', a: O }, { c, h: H, n: 2, club: '7 iron', a: at(0, 220) }]
+  s[0].by = 2; assert.equal(L.close(s[0], at(0, 220)), 220); assert.equal(L.open(s, c, H), s[1])
+  s = L.undo(s, c, H, 1); assert.equal(s.length, 1); assert.equal(s[0].d, undefined); assert.equal(L.open(s, c, H), s[0])
+  assert.equal(L.close({ club: 'Putter', a: O }, at(0, 9)), null)
+  const sh = (d, o = {}) => ({ club: '3 iron', d, ...o }), some = [180, 184, 190, 176].map((d) => sh(d))
+  assert.equal(L.real(C, some, true).find((x) => x.n === '3 iron').hi, undefined, 'too few shots')
+  const more = [...some, sh(188), sh(60), sh(90, { part: 1 }), sh(250, { out: 1 }), sh(900)], st = L.stats(more, '3 iron')
+  assert.deepEqual([st.n, st.missed, st.typ, st.lo, st.hi, st.best], [5, 1, 184, 179, 189, 190])
+  assert.equal(g.suggest(L.real(C, more, true), 185, false).club, '3 iron'); assert.notEqual(g.suggest(L.real(C, more, false), 185, false).club, '3 iron')
+}
 // real data: every mapped hole's card length should be near its drawn length; hazards from each home tee
 const geo = JSON.parse(fs.readFileSync(new URL('../data/geo.json', import.meta.url)))
 for (const id of ['long-reef-golf-club', 'wakehurst-golf-club']) {
